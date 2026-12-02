@@ -161,6 +161,7 @@ const app = http.createServer(async (req, res) => {
     try {
       const body = await readJson(req);
       if (typeof body.hostToken !== "string" ||
+          body.hostToken.length !== room.hostToken.length ||
           !crypto.timingSafeEqual(Buffer.from(body.hostToken), Buffer.from(room.hostToken))) {
         return json(res, 403, { ok: false, error: "Host permission required" });
       }
