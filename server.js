@@ -166,7 +166,7 @@ const app = http.createServer(async (req, res) => {
       const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
       const password = typeof body.password === "string" ? body.password : "";
       const manager = loadManagers().find(m => m.username === username);
-      if (!manager || !passwordMatches(password, manager.password)) return json(res, 401, { ok: false, error: "Invalid username or password" });
+      if (!manager || !manager.password || !passwordMatches(password, manager.password)) return json(res, 401, { ok: false, error: "Invalid username or password" });
       const token = crypto.randomBytes(32).toString("hex");
       managerSessions.set(token, { managerId: manager.id, expiresAt: Date.now() + MANAGER_SESSION_TTL });
       return json(res, 200, { ok: true, token, expiresIn: MANAGER_SESSION_TTL, manager: { id: manager.id, name: manager.name, username: manager.username } });
