@@ -145,7 +145,7 @@ function listRooms() {
 // Player sessions are in-memory. Clear persisted player snapshots after a process restart
 // so the manager never reports disconnected players as online.
 for (const file of fs.readdirSync(ROOMS_DIR)) {
-  if (!/^[A-Z0-9]{6}\\.json$/i.test(file)) continue;
+  if (!/^[A-Z0-9]{6}\.json$/i.test(file)) continue;
   const room = readRoom(file.slice(0, -5).toUpperCase());
   if (room) {
     room.players = Object.create(null);
