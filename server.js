@@ -174,7 +174,8 @@ const app = http.createServer(async (req, res) => {
   }
 
   if (url.pathname.startsWith("/manager/")) {
-    const token = (req.headers.authorization || "").split(" ").slice(1).join(" ");
+    const authorization = req.headers.authorization || "";
+    const token = /^Bearer\s+/i.test(authorization) ? authorization.replace(/^Bearer\s+/i, "") : "";
     const session = managerSessions.get(token);
     if (!session || session.expiresAt < Date.now()) return json(res, 401, { ok: false, error: "Manager login required" });
     const manager = loadManagers().find(m => m.id === session.managerId);
