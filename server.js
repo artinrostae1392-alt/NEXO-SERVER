@@ -16,6 +16,8 @@ fs.mkdirSync(ROOMS_DIR, { recursive: true });
 
 const rooms = new Map();
 const sessions = new Map();
+const managerSessions = new Map();
+const MANAGER_SESSION_TTL = 43200000;
 
 function roomIdIsValid(value) {
   return typeof value === "string" && /^[A-Z0-9]{6}$/i.test(value);
@@ -158,6 +160,48 @@ const app = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") return json(res, 204, {});
   const url = new URL(req.url, "http://localhost");
 
+  if (req.method === "POST" && url.pathname === "/manager/login") {
+    try {
+      const body = await readJson(req);
+      const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+      const password = typeof body.password === "string" ? body.password : "";
+      const manager = loadManagers().find(m => m.username === username);
+      if (!manager || !passwordMatches(password, manager.password)) return json(res, 401, { ok: false, error: "Invalid username or password" });
+      const token = crypto.randomBytes(32).toString("hex");
+      managerSessions.set(token, { managerId: manager.id, expiresAt: Date.now() + MANAGER_SESSION_TTL });
+      return json(res, 200, { ok: true, token, expiresIn: MANAGER_SESSION_TTL, manager: { id: manager.id, name: manager.name, username: manager.username } });
+    } catch (error) { return json(res, 400, { ok: false, error: error.message }); }
+  }
+
+  if (url.pathname.startsWith("/manager/")) {
+    const token = (req.headers.authorization || "").split(" ").slice(1).join(" ");
+    const session = managerSessions.get(token);
+    if (!session || session.expiresAt < Date.now()) return json(res, 401, { ok: false, error: "Manager login required" });
+    const manager = loadManagers().find(m => m.id === session.managerId);
+    if (!manager) return json(res, 401, { ok: false, error: "Manager account no longer exists" });
+    if (req.method === "GET" && url.pathname === "/manager/servers") {
+      return json(res, 200, { ok: true, servers: listManagedServers().filter(room => room.managerId === manager.id) });
+    }
+    const parts = url.pathname.split("/");
+    if (req.method === "POST" && parts.length === 5 && parts[1] === "manager" && parts[2] === "servers" && parts[4] === "action") {
+      const room = readRoom(String(parts[3]).toUpperCase());
+      if (!room || room.managerId !== manager.id) return json(res, 404, { ok: false, error: "Assigned server not found" });
+      const body = await readJson(req);
+      if (body.action !== "start" && body.action !== "stop") return json(res, 400, { ok: false, error: "Action must be start or stop" });
+      room.status = body.action === "start" ? "running" : "stopped";
+      saveRoom(room);
+      if (room.status === "stopped") {
+        for (const [client, clientSession] of sessions) if (clientSession.roomId === room.id) {
+          send(client, { type: "server_stopped", serverId: room.id });
+          leaveRoom(client);
+          client.close(1000, "Server stopped by manager");
+        }
+      }
+      return json(res, 200, { ok: true, server: publicManagedServer(room) });
+    }
+    return json(res, 404, { ok: false, error: "Not found" });
+  }
+
   if (url.pathname.startsWith("/admin/")) {
     const configuredToken = process.env.ADMIN_TOKEN || "";
     const suppliedToken = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
@@ -172,20 +216,23 @@ const app = http.createServer(async (req, res) => {
     return json(res, 200, { ok: true, servers: listManagedServers() });
   }
   if (req.method === "GET" && url.pathname === "/admin/managers") {
-    return json(res, 200, { ok: true, managers: loadManagers() });
+    return json(res, 200, { ok: true, managers: loadManagers().map(m => ({ id: m.id, name: m.name, username: m.username || null })) });
   }
   if (req.method === "POST" && url.pathname === "/admin/managers") {
     try {
       const body = await readJson(req);
       const name = typeof body.name === "string" ? body.name.trim().slice(0, 32) : "";
+      const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+      const password = typeof body.password === "string" ? body.password : "";
       if (!name) return json(res, 400, { ok: false, error: "Manager name is required" });
+      if (!/^[a-z0-9_.-]{3,24}$/.test(username)) return json(res, 400, { ok: false, error: "Username must be 3-24 characters" });
+      if (password.length < 8 || password.length > 64) return json(res, 400, { ok: false, error: "Manager password must be 8-64 characters" });
       const managers = loadManagers();
-      if (managers.some(item => item.name.toLowerCase() === name.toLowerCase()))
-        return json(res, 409, { ok: false, error: "Manager already exists" });
-      const manager = { id: crypto.randomUUID(), name };
+      if (managers.some(item => item.username === username)) return json(res, 409, { ok: false, error: "Username already exists" });
+      const manager = { id: crypto.randomUUID(), name, username, password: passwordRecord(password) };
       managers.push(manager);
       saveManagers(managers);
-      return json(res, 201, { ok: true, manager });
+      return json(res, 201, { ok: true, manager: { id: manager.id, name, username } });
     } catch (error) {
       return json(res, 400, { ok: false, error: error.message });
     }
