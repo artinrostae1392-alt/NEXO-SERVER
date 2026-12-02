@@ -20,6 +20,8 @@ class MainActivity : Activity() {
     private lateinit var serverName: EditText
     private lateinit var serverPassword: EditText
     private lateinit var managerName: EditText
+    private lateinit var managerUsername: EditText
+    private lateinit var managerPassword: EditText
     private lateinit var managerSpinner: Spinner
     private lateinit var status: TextView
     private lateinit var serverList: LinearLayout
