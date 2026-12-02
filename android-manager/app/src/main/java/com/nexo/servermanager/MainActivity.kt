@@ -59,7 +59,7 @@ class MainActivity : Activity() {
         token = field("Admin token", prefs.getString("token", "") ?: "", true)
         button("Connect and refresh") {
             prefs.edit().putString("endpoint", endpoint.text.toString().trim())
-                .putString("token", token.text.toString()).apply()
+                .putString("token", token.text.toString()).putBoolean("manager_mode", false).apply()
             refresh()
         }
         status = text("Not connected", 13, Color.rgb(160, 180, 205), false)
@@ -76,6 +76,7 @@ class MainActivity : Activity() {
         managerUsername = field("Manager login username", "")
         managerPassword = field("Manager login password (8-64 characters)", "", true)
         button("Create manager account") { addManager() }
+        button("Sign in as manager", false) { loginManager() }
         button("Refresh managers and servers", false) { refresh() }
 
         cardTitle("Online servers")
@@ -167,14 +168,20 @@ class MainActivity : Activity() {
         val base = endpoint.text.toString().trim()
         val secret = token.text.toString().trim()
         runTask {
-            val managerResponse = request(base, secret, "/admin/managers")
-            managers = managerResponse.optJSONArray("managers") ?: JSONArray()
-            val labels = mutableListOf("No manager")
-            for (i in 0 until managers.length()) labels.add(managers.getJSONObject(i).optString("name"))
-            val servers = request(base, secret, "/admin/servers").optJSONArray("servers") ?: JSONArray()
+            val managerMode = prefs.getBoolean("manager_mode", false)
+            val servers: JSONArray
+            if (managerMode) {
+                servers = request(base, secret, "/manager/servers").optJSONArray("servers") ?: JSONArray()
+            } else {
+                val managerResponse = request(base, secret, "/admin/managers")
+                managers = managerResponse.optJSONArray("managers") ?: JSONArray()
+                val labels = mutableListOf("No manager")
+                for (i in 0 until managers.length()) labels.add(managers.getJSONObject(i).optString("name"))
+                servers = request(base, secret, "/admin/servers").optJSONArray("servers") ?: JSONArray()
+                main.post { managerSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels) }
+            }
             main.post {
-                managerSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-                status.text = "Connected · " + servers.length() + " server records"
+                status.text = (if (managerMode) "Manager view · " else "Admin view · ") + servers.length() + " server records"
                 renderServers(servers, base, secret)
             }
         }
@@ -222,15 +229,39 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun loginManager() {
+        val base = endpoint.text.toString().trim()
+        val username = managerUsername.text.toString().trim()
+        val password = managerPassword.text.toString()
+        runTask {
+            require(base.startsWith("https://")) { "Enter the HTTPS API URL first." }
+            require(username.isNotBlank() && password.isNotBlank()) { "Enter manager username and password." }
+            val result = request(base, "", "/manager/login", "POST",
+                JSONObject().put("username", username).put("password", password))
+            val managerToken = result.optString("token")
+            require(managerToken.isNotBlank()) { "Manager login failed." }
+            prefs.edit().putString("endpoint", base).putString("token", managerToken)
+                .putBoolean("manager_mode", true).apply()
+            main.post { token.setText(managerToken); status.text = "Manager signed in." }
+            refreshWith(base, managerToken)
+        }
+    }
+
     private fun refreshWith(base: String, secret: String) {
-        val managersResponse = request(base, secret, "/admin/managers")
-        managers = managersResponse.optJSONArray("managers") ?: JSONArray()
-        val labels = mutableListOf("No manager")
-        for (i in 0 until managers.length()) labels.add(managers.getJSONObject(i).optString("name"))
-        val servers = request(base, secret, "/admin/servers").optJSONArray("servers") ?: JSONArray()
+        val managerMode = prefs.getBoolean("manager_mode", false)
+        val servers: JSONArray
+        if (managerMode) {
+            servers = request(base, secret, "/manager/servers").optJSONArray("servers") ?: JSONArray()
+        } else {
+            val managersResponse = request(base, secret, "/admin/managers")
+            managers = managersResponse.optJSONArray("managers") ?: JSONArray()
+            val labels = mutableListOf("No manager")
+            for (i in 0 until managers.length()) labels.add(managers.getJSONObject(i).optString("name"))
+            servers = request(base, secret, "/admin/servers").optJSONArray("servers") ?: JSONArray()
+            main.post { managerSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels) }
+        }
         main.post {
-            managerSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-            status.text = "Updated · " + servers.length() + " server records"
+            status.text = (if (managerMode) "Manager view · " else "Admin view · ") + servers.length() + " server records"
             renderServers(servers, base, secret)
         }
     }
@@ -278,7 +309,8 @@ class MainActivity : Activity() {
 
     private fun setServerState(id: String, action: String, base: String, secret: String) {
         runTask {
-            request(base, secret, "/admin/servers/" + id + "/action", "POST", JSONObject().put("action", action))
+            val route = if (prefs.getBoolean("manager_mode", false)) "/manager/servers/" else "/admin/servers/"
+            request(base, secret, route + id + "/action", "POST", JSONObject().put("action", action))
             main.post { status.text = "Server " + id + ": " + action + " requested." }
             refreshWith(base, secret)
         }
