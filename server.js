@@ -142,14 +142,22 @@ function listRooms() {
   return result.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+// Player sessions are in-memory. Clear persisted player snapshots after a process restart
+// so the manager never reports disconnected players as online.
+for (const file of fs.readdirSync(ROOMS_DIR)) {
+  if (!/^[A-Z0-9]{6}\\.json$/i.test(file)) continue;
+  const room = readRoom(file.slice(0, -5).toUpperCase());
+  if (room) {
+    room.players = Object.create(null);
+    saveRoom(room);
+  }
+}
+
+
 const app = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") return json(res, 204, {});
   const url = new URL(req.url, "http://localhost");
 
-  if (req.method === "GET" && url.pathname === "/manager") {
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-    return res.end(fs.readFileSync(path.join(__dirname, "manager.html"), "utf8"));
-  }
   if (url.pathname.startsWith("/admin/")) {
     const configuredToken = process.env.ADMIN_TOKEN || "";
     const suppliedToken = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
