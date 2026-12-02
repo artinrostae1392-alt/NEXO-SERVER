@@ -102,12 +102,42 @@ function readJson(req) {
     req.on("error", reject);
   });
 }
+function publicManagedServer(room) {
+  return {
+    id: room.id, name: room.name, status: room.status || "running",
+    playerCount: Object.keys(room.players || {}).length,
+    maxPlayers: MAX_CLIENTS_PER_ROOM,
+    passwordProtected: Boolean(room.password),
+    managerId: room.managerId || null,
+    managerName: room.managerName || null,
+    createdAt: room.createdAt, updatedAt: room.updatedAt
+  };
+}
+const MANAGERS_FILE = path.join(DATA_DIR, "managers.json");
+function loadManagers() {
+  try { return JSON.parse(fs.readFileSync(MANAGERS_FILE, "utf8")); }
+  catch { return []; }
+}
+function saveManagers(managers) {
+  const temp = MANAGERS_FILE + "." + crypto.randomUUID() + ".tmp";
+  fs.writeFileSync(temp, JSON.stringify(managers), { mode: 0o600 });
+  fs.renameSync(temp, MANAGERS_FILE);
+}
+function listManagedServers() {
+  const result = [];
+  for (const file of fs.readdirSync(ROOMS_DIR)) {
+    if (!/^[A-Z0-9]{6}\\.json$/i.test(file)) continue;
+    const room = readRoom(file.slice(0, -5).toUpperCase());
+    if (room) result.push(publicManagedServer(room));
+  }
+  return result.sort((a, b) => b.updatedAt - a.updatedAt);
+}
 function listRooms() {
   const result = [];
   for (const file of fs.readdirSync(ROOMS_DIR)) {
     if (!/^[A-Z0-9]{6}\.json$/i.test(file)) continue;
     const room = readRoom(file.slice(0, -5).toUpperCase());
-    if (room && room.listed !== false) result.push(publicRoom(room));
+    if (room && room.listed !== false && (room.status || "running") === "running") result.push(publicRoom(room));
   }
   return result.sort((a, b) => b.updatedAt - a.updatedAt);
 }
@@ -116,7 +146,95 @@ const app = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") return json(res, 204, {});
   const url = new URL(req.url, "http://localhost");
 
-  if (req.method === "GET" && url.pathname === "/manager") {\n    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });\n    return res.end(fs.readFileSync(path.join(__dirname, "manager.html"), "utf8"));\n  }\n  if (req.method === "GET" && url.pathname === "/health") {
+  if (req.method === "GET" && url.pathname === "/manager") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+    return res.end(fs.readFileSync(path.join(__dirname, "manager.html"), "utf8"));
+  }\n  if (url.pathname.startsWith("/admin/")) {
+    const configuredToken = process.env.ADMIN_TOKEN || "";
+    const suppliedToken = (req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+    if (!configuredToken) return json(res, 503, { ok: false, error: "ADMIN_TOKEN is not configured" });
+    if (suppliedToken.length !== configuredToken.length ||
+        !crypto.timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(configuredToken))) {
+      return json(res, 401, { ok: false, error: "Admin authentication required" });
+    }
+  }
+
+  if (req.method === "GET" && url.pathname === "/admin/servers") {
+    return json(res, 200, { ok: true, servers: listManagedServers() });
+  }
+  if (req.method === "GET" && url.pathname === "/admin/managers") {
+    return json(res, 200, { ok: true, managers: loadManagers() });
+  }
+  if (req.method === "POST" && url.pathname === "/admin/managers") {
+    try {
+      const body = await readJson(req);
+      const name = typeof body.name === "string" ? body.name.trim().slice(0, 32) : "";
+      if (!name) return json(res, 400, { ok: false, error: "Manager name is required" });
+      const managers = loadManagers();
+      if (managers.some(item => item.name.toLowerCase() === name.toLowerCase()))
+        return json(res, 409, { ok: false, error: "Manager already exists" });
+      const manager = { id: crypto.randomUUID(), name };
+      managers.push(manager);
+      saveManagers(managers);
+      return json(res, 201, { ok: true, manager });
+    } catch (error) {
+      return json(res, 400, { ok: false, error: error.message });
+    }
+  }
+  if (req.method === "POST" && url.pathname === "/admin/servers") {
+    try {
+      const body = await readJson(req);
+      const name = typeof body.name === "string" ? body.name.trim().slice(0, 32) : "";
+      if (!name) return json(res, 400, { ok: false, error: "Server name is required" });
+      const password = typeof body.password === "string" ? body.password : "";
+      if (password && (password.length < 4 || password.length > 64))
+        return json(res, 400, { ok: false, error: "Password must be 4-64 characters" });
+      const managers = loadManagers();
+      const managerId = typeof body.managerId === "string" ? body.managerId : "";
+      if (managerId && !managers.some(item => item.id === managerId))
+        return json(res, 400, { ok: false, error: "Selected manager does not exist" });
+      let id;
+      do { id = crypto.randomBytes(3).toString("hex").toUpperCase(); }
+      while (fs.existsSync(roomPath(id)));
+      const hostToken = crypto.randomBytes(32).toString("hex");
+      const room = {
+        id, name, hostToken, password: password ? passwordRecord(password) : null,
+        managerId, managerName: managers.find(item => item.id === managerId)?.name || null,
+        status: "running", listed: true, createdAt: Date.now(), updatedAt: Date.now(),
+        players: Object.create(null)
+      };
+      saveRoom(room);
+      return json(res, 201, { ok: true, server: publicManagedServer(room), hostToken });
+    } catch (error) {
+      return json(res, 400, { ok: false, error: error.message });
+    }
+  }
+  const serverAction = url.pathname.match(/^\\/admin\\/servers\\/([A-Z0-9]{6})\\/action$/i);
+  if (req.method === "POST" && serverAction) {
+    const room = readRoom(serverAction[1].toUpperCase());
+    if (!room) return json(res, 404, { ok: false, error: "Server not found" });
+    try {
+      const body = await readJson(req);
+      if (body.action !== "start" && body.action !== "stop")
+        return json(res, 400, { ok: false, error: "Action must be start or stop" });
+      room.status = body.action === "start" ? "running" : "stopped";
+      saveRoom(room);
+      if (room.status === "stopped") {
+        for (const [client, session] of sessions) {
+          if (session.roomId === room.id) {
+            send(client, { type: "server_stopped", serverId: room.id });
+            leaveRoom(client);
+            client.close(1000, "Server stopped by administrator");
+          }
+        }
+      }
+      return json(res, 200, { ok: true, server: publicManagedServer(room) });
+    } catch (error) {
+      return json(res, 400, { ok: false, error: error.message });
+    }
+  }
+
+  if (req.method === "GET" && url.pathname === "/health") {
     return json(res, 200, { ok: true, service: "NEXO-SERVER", version: "0.1.0" });
   }
   if (req.method === "GET" && url.pathname === "/rooms") {
@@ -197,6 +315,7 @@ wss.on("connection", ws => {
       if (!roomIdIsValid(id)) return send(ws, { type: "error", error: "Invalid room code" });
       const room = readRoom(id);
       if (!room) return send(ws, { type: "error", error: "Room not found" });
+      if ((room.status || "running") !== "running") return send(ws, { type: "error", error: "Server is offline" });
       if (!passwordMatches(String(message.password || ""), room.password)) {
         return send(ws, { type: "error", error: "Incorrect room password" });
       }
