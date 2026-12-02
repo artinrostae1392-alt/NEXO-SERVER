@@ -1,11 +1,11 @@
-name: Validate NEXO-SERVER
+name: Validate NEXO Server and Android Manager
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
 jobs:
-  syntax:
+  backend-syntax:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,3 +14,22 @@ jobs:
           node-version: 20
       - run: npm install
       - run: npm run check
+
+  android-debug-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build debug APK
+        run: gradle -p android-manager assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexo-server-manager-debug
+          path: android-manager/app/build/outputs/apk/debug/app-debug.apk
