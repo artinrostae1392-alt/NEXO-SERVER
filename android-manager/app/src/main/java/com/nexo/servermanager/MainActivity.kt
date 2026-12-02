@@ -63,8 +63,10 @@ class MainActivity : Activity() {
         button("Create server") { createServer() }
 
         cardTitle("Manager assignments")
-        managerName = field("New manager display name", "")
-        button("Add manager") { addManager() }
+        managerName = field("Manager display name", "")
+        managerUsername = field("Manager login username", "")
+        managerPassword = field("Manager login password (8-64 characters)", "", true)
+        button("Create manager account") { addManager() }
         button("Refresh managers and servers", false) { refresh() }
 
         cardTitle("Online servers")
@@ -197,10 +199,15 @@ class MainActivity : Activity() {
         val base = endpoint.text.toString().trim()
         val secret = token.text.toString().trim()
         val name = managerName.text.toString().trim()
+        val username = managerUsername.text.toString().trim()
+        val password = managerPassword.text.toString()
         runTask {
             require(name.isNotEmpty()) { "Enter a manager name." }
-            request(base, secret, "/admin/managers", "POST", JSONObject().put("name", name))
-            main.post { managerName.setText(""); status.text = "Manager added." }
+            require(username.length in 3..24) { "Username must be 3-24 characters." }
+            require(password.length in 8..64) { "Password must be 8-64 characters." }
+            val body = JSONObject().put("name", name).put("username", username).put("password", password)
+            request(base, secret, "/admin/managers", "POST", body)
+            main.post { managerName.setText(""); managerUsername.setText(""); managerPassword.setText(""); status.text = "Manager account created." }
             refreshWith(base, secret)
         }
     }
