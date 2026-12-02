@@ -24,6 +24,13 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var serverList: LinearLayout
     private var managers = JSONArray()
+    private val refreshTicker = object : Runnable {
+        override fun run() {
+            if (::endpoint.isInitialized && ::token.isInitialized &&
+                endpoint.text.isNotBlank() && token.text.isNotBlank()) refresh()
+            main.postDelayed(this, 10000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +80,7 @@ class MainActivity : Activity() {
         serverList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(serverList, matchWrap())
         refresh()
+        main.postDelayed(refreshTicker, 10000)
     }
 
     private fun text(value: String, size: Int, color: Int, bold: Boolean): TextView {
@@ -275,6 +283,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        main.removeCallbacks(refreshTicker)
         worker.shutdownNow()
         super.onDestroy()
     }
