@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEXO Server Manager</title>
+<style>
+:root{color-scheme:dark;--bg:#090e18;--panel:#111a2b;--line:#253550;--text:#edf4ff;--muted:#91a4c1;--blue:#36a8ff;--cyan:#5be3df}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#142b4c 0,transparent 35%),var(--bg);color:var(--text);font:15px system-ui,Arial,sans-serif}
+main{max-width:980px;margin:auto;padding:28px 18px}.top{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.brand{font-size:25px;font-weight:800;letter-spacing:2px}.brand span{color:var(--cyan)}.status{color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:24px}
+.card{background:linear-gradient(145deg,#15223a,#101827);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 12px 35px #0005}
+h2{font-size:17px;margin:0 0 16px}label{display:block;color:var(--muted);font-size:13px;margin:12px 0 6px}
+input{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#091321;color:var(--text);font:inherit}
+button{border:0;border-radius:10px;background:linear-gradient(100deg,var(--blue),#536dff);color:white;padding:11px 15px;font-weight:700;cursor:pointer;margin-top:12px}
+button.secondary{background:#243651}button:disabled{opacity:.5;cursor:wait}
+.rooms{margin-top:20px}.room{display:flex;justify-content:space-between;gap:12px;align-items:center;border-top:1px solid var(--line);padding:14px 0}
+.room strong{display:block}.room small{color:var(--muted)}.empty{color:var(--muted);padding:18px 0}
+.note{color:var(--muted);font-size:12px;line-height:1.6}.message{margin-top:12px;color:var(--cyan);min-height:20px;overflow-wrap:anywhere}
+</style></head>
+<body><main>
+<header class="top"><div class="brand">NEXO<span> /</span> SERVER</div><div class="status" id="status">Checking server…</div></header>
+<div class="grid">
+<section class="card"><h2>Create a room</h2>
+<label for="roomName">Room name</label><input id="roomName" maxlength="32" placeholder="NEXO City Room">
+<label for="roomPassword">Optional password (4–64 characters)</label><input id="roomPassword" type="password" minlength="4" maxlength="64" placeholder="Leave empty for public access">
+<button id="create">Create room</button><div class="message" id="created"></div>
+<p class="note">The host token is shown only once. Store it privately; anyone with it can manage that room.</p>
+</section>
+<section class="card"><h2>Service overview</h2><div id="health" class="empty">Loading service status…</div><button class="secondary" id="refresh">Refresh rooms</button><p class="note">This early manager is intended for development. It is not an authenticated public admin console.</p></section>
+</div>
+<section class="card rooms"><h2>Public rooms</h2><div id="rooms" class="empty">Loading…</div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+async function api(path,options={}){const r=await fetch(path,{headers:{'content-type':'application/json'},...options});const d=await r.json();if(!r.ok)throw new Error(d.error||'Request failed');return d}
+async function refresh(){
+ try{const [h,r]=await Promise.all([api('/health'),api('/rooms')]);$('status').textContent='● Online';$('health').textContent='Service: '+h.service+' · Version '+h.version+' · Public rooms: '+r.rooms.length;
+ const root=$('rooms');root.replaceChildren();if(!r.rooms.length){root.textContent='No public rooms yet.';return}
+ for(const room of r.rooms){const row=document.createElement('div');row.className='room';const info=document.createElement('div');const name=document.createElement('strong');name.textContent=room.name;const meta=document.createElement('small');meta.textContent=room.id+' · '+room.playerCount+'/'+room.maxPlayers+' players · '+(room.passwordProtected?'Password protected':'Open');info.append(name,meta);row.append(info);root.append(row)}
+ }catch(e){$('status').textContent='● Offline / unavailable';$('health').textContent=e.message;$('rooms').textContent='Could not load rooms.'}
+}
+$('create').addEventListener('click',async()=>{const b=$('create');b.disabled=true;$('created').textContent='Creating…';try{const d=await api('/rooms',{method:'POST',body:JSON.stringify({name:$('roomName').value,password:$('roomPassword').value})});$('created').textContent='Room code: '+d.room.id+' · Host token: '+d.hostToken+' (copy and keep private)';$('roomPassword').value='';await refresh()}catch(e){$('created').textContent=e.message}finally{b.disabled=false}});
+$('refresh').addEventListener('click',refresh);refresh();
+</script></body></html>
