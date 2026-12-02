@@ -29,7 +29,11 @@ jobs:
           gradle-version: '8.9'
       - name: Build debug APK
         run: gradle -p android-manager assembleDebug
+      - name: Package APK into ZIP
+        run: |
+          cd android-manager/app/build/outputs/apk/debug
+          zip -j NEXO_SERVER_MANAGER.zip app-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: nexo-server-manager-debug
-          path: android-manager/app/build/outputs/apk/debug/app-debug.apk
+          name: NEXO_SERVER_MANAGER
+          path: android-manager/app/build/outputs/apk/debug/NEXO_SERVER_MANAGER.zip
