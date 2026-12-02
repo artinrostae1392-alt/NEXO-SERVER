@@ -126,7 +126,7 @@ function saveManagers(managers) {
 function listManagedServers() {
   const result = [];
   for (const file of fs.readdirSync(ROOMS_DIR)) {
-    if (!/^[A-Z0-9]{6}\\.json$/i.test(file)) continue;
+    if (!/^[A-Z0-9]{6}\.json$/i.test(file)) continue;
     const room = readRoom(file.slice(0, -5).toUpperCase());
     if (room) result.push(publicManagedServer(room));
   }
@@ -149,9 +149,10 @@ const app = http.createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/manager") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
     return res.end(fs.readFileSync(path.join(__dirname, "manager.html"), "utf8"));
-  }\n  if (url.pathname.startsWith("/admin/")) {
+  }
+  if (url.pathname.startsWith("/admin/")) {
     const configuredToken = process.env.ADMIN_TOKEN || "";
-    const suppliedToken = (req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+    const suppliedToken = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     if (!configuredToken) return json(res, 503, { ok: false, error: "ADMIN_TOKEN is not configured" });
     if (suppliedToken.length !== configuredToken.length ||
         !crypto.timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(configuredToken))) {
@@ -209,7 +210,7 @@ const app = http.createServer(async (req, res) => {
       return json(res, 400, { ok: false, error: error.message });
     }
   }
-  const serverAction = url.pathname.match(/^\\/admin\\/servers\\/([A-Z0-9]{6})\\/action$/i);
+  const serverAction = url.pathname.match(/^\/admin\/servers\/([A-Z0-9]{6})\/action$/i);
   if (req.method === "POST" && serverAction) {
     const room = readRoom(serverAction[1].toUpperCase());
     if (!room) return json(res, 404, { ok: false, error: "Server not found" });
