@@ -116,7 +116,7 @@ const app = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") return json(res, 204, {});
   const url = new URL(req.url, "http://localhost");
 
-  if (req.method === "GET" && url.pathname === "/health") {
+  if (req.method === "GET" && url.pathname === "/manager") {\n    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });\n    return res.end(fs.readFileSync(path.join(__dirname, "manager.html"), "utf8"));\n  }\n  if (req.method === "GET" && url.pathname === "/health") {
     return json(res, 200, { ok: true, service: "NEXO-SERVER", version: "0.1.0" });
   }
   if (req.method === "GET" && url.pathname === "/rooms") {
